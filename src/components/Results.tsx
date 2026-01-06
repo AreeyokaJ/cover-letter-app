@@ -9,15 +9,64 @@ interface ResultsProps {
   compatibilityScore: CompatibilityScore;
   companyValues?: CompanyValues;
   company?: string;
+  onCoverLetterChange?: (newLetter: string) => void;
 }
 
-export default function Results({ coverLetter, compatibilityScore, companyValues, company }: ResultsProps) {
+export default function Results({ 
+  coverLetter: initialCoverLetter, 
+  compatibilityScore, 
+  companyValues, 
+  company,
+  onCoverLetterChange 
+}: ResultsProps) {
+  const [coverLetter, setCoverLetter] = useState(initialCoverLetter);
+  const [isEditing, setIsEditing] = useState(false);
   const [copiedCoverLetter, setCopiedCoverLetter] = useState(false);
+  const [isExportingPDF, setIsExportingPDF] = useState(false);
+
+  const handleCoverLetterChange = (newLetter: string) => {
+    setCoverLetter(newLetter);
+    onCoverLetterChange?.(newLetter);
+  };
 
   const copyToClipboard = async (text: string) => {
     await navigator.clipboard.writeText(text);
     setCopiedCoverLetter(true);
     setTimeout(() => setCopiedCoverLetter(false), 2000);
+  };
+
+  const exportToPDF = async () => {
+    setIsExportingPDF(true);
+    try {
+      const response = await fetch('/api/export-pdf', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          coverLetter,
+          company,
+          compatibilityScore,
+        }),
+      });
+
+      if (!response.ok) throw new Error('PDF export failed');
+
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `cover-letter-${company || 'application'}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+    } catch (error) {
+      console.error('PDF export error:', error);
+      alert('Failed to export PDF. Please try again.');
+    } finally {
+      setIsExportingPDF(false);
+    }
   };
 
   const getScoreColor = (score: number) => {
@@ -171,39 +220,88 @@ export default function Results({ coverLetter, compatibilityScore, companyValues
         </div>
       )}
 
-      {/* Cover Letter Card */}
+      {/* Cover Letter Card with Edit & PDF Export */}
       <div className="bg-white rounded-2xl card-shadow-lg p-8">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-6 flex-wrap gap-4">
           <h2 className="text-3xl font-display font-bold text-gray-900">
             Your Cover Letter
           </h2>
-          <button
-            onClick={() => copyToClipboard(coverLetter)}
-            className="flex items-center gap-2 px-6 py-3 bg-primary-500 hover:bg-primary-600 text-white rounded-xl transition-colors duration-200 font-medium"
-          >
-            {copiedCoverLetter ? (
-              <>
-                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                </svg>
-                Copied!
-              </>
-            ) : (
-              <>
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                </svg>
-                Copy
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setIsEditing(!isEditing)}
+              className="flex items-center gap-2 px-6 py-3 border-2 border-primary-500 text-primary-600 hover:bg-primary-50 rounded-xl transition-colors duration-200 font-medium"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              {isEditing ? 'Done Editing' : 'Edit'}
+            </button>
+            <button
+              onClick={() => copyToClipboard(coverLetter)}
+              className="flex items-center gap-2 px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl transition-colors duration-200 font-medium"
+            >
+              {copiedCoverLetter ? (
+                <>
+                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                    <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                  </svg>
+                  Copied!
+                </>
+              ) : (
+                <>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                  Copy
+                </>
+              )}
+            </button>
+            <button
+              onClick={exportToPDF}
+              disabled={isExportingPDF}
+              className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-xl transition-colors duration-200 font-medium disabled:opacity-50"
+            >
+              {isExportingPDF ? (
+                <>
+                  <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                  </svg>
+                  Exporting...
+                </>
+              ) : (
+                <>
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  Export PDF
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="prose max-w-none">
-          <div className="whitespace-pre-wrap text-gray-700 leading-relaxed text-lg">
-            {coverLetter}
-          </div>
+          {isEditing ? (
+            <textarea
+              value={coverLetter}
+              onChange={(e) => handleCoverLetterChange(e.target.value)}
+              className="w-full min-h-[500px] p-6 border-2 border-gray-200 rounded-xl focus:border-primary-500 focus:ring-4 focus:ring-primary-100 transition-all resize-vertical font-body text-gray-700 text-lg leading-relaxed"
+            />
+          ) : (
+            <div className="whitespace-pre-wrap text-gray-700 leading-relaxed text-lg">
+              {coverLetter}
+            </div>
+          )}
         </div>
+
+        {isEditing && (
+          <div className="mt-4 bg-blue-50 border-l-4 border-blue-500 rounded-lg p-4">
+            <p className="text-sm text-blue-800">
+              <strong>Tip:</strong> Edit your cover letter to personalize it further. Your changes will be included when you export to PDF.
+            </p>
+          </div>
+        )}
       </div>
     </motion.div>
   );

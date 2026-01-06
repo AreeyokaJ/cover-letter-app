@@ -5,15 +5,21 @@ import { motion, AnimatePresence } from 'framer-motion';
 import FileUpload from '@/components/FileUpload';
 import JobDescriptionInput from '@/components/JobDescriptionInput';
 import Results from '@/components/Results';
+import AuthModal from '@/components/AuthModal';
 import { parseResumeFile, validateResumeText } from '@/lib/fileParser';
 import { CompatibilityScore, CompanyValues } from '@/types';
+import { useAuth } from '@/contexts/AuthContext';
+import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 
 export default function Home() {
+  const { user, logOut } = useAuth();
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [resumeText, setResumeText] = useState<string>('');
   const [jobDescription, setJobDescription] = useState<string>('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string>('');
+  const [showAuthModal, setShowAuthModal] = useState(false);
   const [results, setResults] = useState<{
     coverLetter: string;
     compatibilityScore: CompatibilityScore;
@@ -37,6 +43,26 @@ export default function Home() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to parse resume file');
       setSelectedFile(null);
+    }
+  };
+
+  const saveToFirebase = async (data: any) => {
+    if (!user) return;
+
+    try {
+      await addDoc(collection(db, 'applications'), {
+        userId: user.uid,
+        userEmail: user.email,
+        resumeFileName: selectedFile?.name,
+        jobDescription,
+        company: data.company,
+        coverLetter: data.coverLetter,
+        compatibilityScore: data.compatibilityScore,
+        companyValues: data.companyValues,
+        createdAt: serverTimestamp(),
+      });
+    } catch (error) {
+      console.error('Error saving to Firebase:', error);
     }
   };
 
@@ -68,6 +94,11 @@ export default function Home() {
 
       const data = await response.json();
       setResults(data);
+
+      // Save to Firebase if user is logged in
+      if (user) {
+        await saveToFirebase(data);
+      }
       
       // Scroll to results
       setTimeout(() => {
@@ -87,28 +118,61 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-orange-50/30 to-white">
+      {/* Auth Modal */}
+      <AnimatePresence>
+        {showAuthModal && (
+          <AuthModal onClose={() => setShowAuthModal(false)} />
+        )}
+      </AnimatePresence>
+
       {/* Header */}
       <header className="border-b border-gray-200 bg-white/80 backdrop-blur-sm sticky top-0 z-50">
         <div className="max-w-6xl mx-auto px-6 py-6">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-gradient-to-br from-primary-500 to-primary-700 rounded-xl flex items-center justify-center">
-              <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 bg-gradient-to-br from-primary-500 to-primary-700 rounded-xl flex items-center justify-center">
+                <svg className="w-7 h-7 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+              </div>
+              <div>
+                <h1 className="text-2xl md:text-3xl font-display font-bold text-gray-900">
+                  Cover Letter Generator
+                </h1>
+                <p className="text-sm text-gray-600">AI-powered job application assistant</p>
+              </div>
             </div>
+
+            {/* User Menu */}
             <div>
-              <h1 className="text-2xl md:text-3xl font-display font-bold text-gray-900">
-                Cover Letter Generator
-              </h1>
-              <p className="text-sm text-gray-600">AI-powered job application assistant</p>
+              {user ? (
+                <div className="flex items-center gap-4">
+                  <div className="text-right hidden md:block">
+                    <p className="text-sm font-medium text-gray-900">{user.email}</p>
+                    <p className="text-xs text-gray-500">Signed in</p>
+                  </div>
+                  <button
+                    onClick={logOut}
+                    className="px-4 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              ) : (
+                <button
+                  onClick={() => setShowAuthModal(true)}
+                  className="px-6 py-2.5 bg-gradient-to-r from-primary-500 to-primary-600 hover:from-primary-600 hover:to-primary-700 text-white rounded-lg font-medium transition-all shadow-sm"
+                >
+                  Sign In
+                </button>
+              )}
             </div>
           </div>
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content - Rest of the component continues... */}
       <main className="max-w-6xl mx-auto px-6 py-12">
-        {/* Hero Section */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -118,15 +182,20 @@ export default function Home() {
             Land Your Dream Job with{' '}
             <span className="text-gradient">AI-Powered</span> Cover Letters
           </h2>
-          <p className="text-xl text-gray-600 max-w-3xl mx-auto">
+          <p className="text-xl text-gray-600 max-w-3xl mx-auto mb-6">
             Upload your resume, paste a job description, and get a personalized cover letter 
             plus an interview likelihood score in seconds.
           </p>
+          {!user && (
+            <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 max-w-2xl mx-auto">
+              <p className="text-sm text-blue-800">
+                <strong>💡 Tip:</strong> Sign in to save your applications and access them anytime!
+              </p>
+            </div>
+          )}
         </motion.div>
 
-        {/* Input Section */}
         <div className="space-y-8 mb-12">
-          {/* Step 1: Upload Resume */}
           <div>
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-full bg-primary-500 text-white flex items-center justify-center font-bold text-lg">
@@ -143,7 +212,6 @@ export default function Home() {
             />
           </div>
 
-          {/* Step 2: Job Description */}
           <div>
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-full bg-primary-500 text-white flex items-center justify-center font-bold text-lg">
@@ -160,7 +228,6 @@ export default function Home() {
             />
           </div>
 
-          {/* Error Message */}
           <AnimatePresence>
             {error && (
               <motion.div
@@ -179,7 +246,6 @@ export default function Home() {
             )}
           </AnimatePresence>
 
-          {/* Generate Button */}
           <div className="flex justify-center">
             <motion.button
               whileHover={canGenerate ? { scale: 1.02 } : {}}
@@ -215,7 +281,6 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Results Section */}
         <AnimatePresence>
           {results && (
             <div id="results" className="pt-12 border-t-2 border-gray-200">
@@ -224,13 +289,15 @@ export default function Home() {
                 compatibilityScore={results.compatibilityScore}
                 companyValues={results.companyValues}
                 company={results.company}
+                onCoverLetterChange={(newLetter) => {
+                  setResults({ ...results, coverLetter: newLetter });
+                }}
               />
             </div>
           )}
         </AnimatePresence>
       </main>
 
-      {/* Footer */}
       <footer className="border-t border-gray-200 bg-white mt-24">
         <div className="max-w-6xl mx-auto px-6 py-8 text-center text-gray-600">
           <p className="text-sm">
